@@ -142,6 +142,27 @@ nav.tabs button[aria-current="page"]{color:var(--flag-red)}
 .rk.r3{background:#e2b58a;color:#14232b}
 .lb .sc{text-align:right;font-variant-numeric:tabular-nums}
 .lb .sc b{font-family:var(--display);font-size:1.3rem;font-weight:800;line-height:1}
+/* TV mode (#tv): big-screen leaderboard for the gym */
+body.tv{padding:0!important;margin:0;background:#0e5a6b}
+body.tv header.top,body.tv nav.tabs,body.tv .toast{display:none!important}
+body.tv .wrap{max-width:none}
+.tvw{height:100vh;overflow:hidden;background:#0e5a6b;color:#fff;padding:4vh 4vw 3vh;display:flex;flex-direction:column;gap:3vh;cursor:none}
+.tvw .top{display:flex;align-items:center;justify-content:space-between;gap:2vw}
+.tvw .ttl{display:flex;align-items:center;gap:2vw;min-width:0}
+.tvw .eyebrow{color:#f4c21b;font-size:2.4vh}
+.tvw h1{font-size:min(7.5vh,5vw);color:#fff;white-space:nowrap}
+.tvw .flagbig{width:9vh;height:7vh;border-radius:4px;background:linear-gradient(to bottom,#d33a2c 0 50%,#f4c21b 50% 100%);flex:none}
+.tvw .tot{text-align:right;font-family:var(--display);text-transform:uppercase;font-size:2.2vh;letter-spacing:.05em;color:#d7eaec;white-space:nowrap}
+.tvw .tot b{display:block;font-size:6vh;color:#fff;line-height:1}
+.tvgrid{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;grid-template-rows:repeat(var(--rows),7vh);column-gap:3vw;row-gap:1.1vh;flex:1;align-content:start}
+.tvr{display:flex;align-items:center;gap:1.4vw;background:rgba(255,255,255,.08);border-radius:1.2vh;padding:0 1.4vw;min-width:0}
+.tvr .rk{width:5vh;height:5vh;font-size:2.8vh;background:rgba(255,255,255,.15);color:#fff}
+.tvr .rk.r1{background:#f4c21b;color:#14232b}.tvr .rk.r2{background:#d5dade;color:#14232b}.tvr .rk.r3{background:#e2b58a;color:#14232b}
+.tvr .nm{flex:1;min-width:0;font:700 min(3.6vh,2.4vw) var(--display);text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tvr .pt{font:600 min(2vh,1.4vw) var(--body);color:#d7eaec;white-space:nowrap}
+.tvr .ss{font:800 min(4.4vh,3vw) var(--display);font-variant-numeric:tabular-nums;min-width:3ch;text-align:right}
+.tvw .foot{display:flex;justify-content:space-between;gap:2vw;font-size:min(2vh,1.4vw);color:#d7eaec}
+.tvw .empty{font:700 4vh var(--display);text-transform:uppercase;opacity:.85}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--sand);padding:10px 16px;border-radius:99px;font-weight:600;z-index:20;max-width:90vw}
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--surface);width:100%;max-width:560px;max-height:90vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px max(16px,env(safe-area-inset-left,0px)) calc(18px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
@@ -405,8 +426,35 @@ let TAB='home';
 function setTab(t){ TAB=t; render(); window.scrollTo(0,0); if(t==='ranks'&&!DEMO) fetchBoard().then(()=>{ if(TAB==='ranks'&&!DB.coach) render(); }); }
 
 /* ---------------- Screens ---------------- */
+const isTV=()=>location.hash==='#tv';
+let TV_TIMER=null, TV_LOCK=null;
+function tvView(){
+  const w=curWeek(), rows=Array.isArray(LB)?LB.filter(r=>r.sessions||r.points):[];
+  const MAX=16, shown=rows.slice(0,MAX), total=rows.reduce((a,r)=>a+r.sessions,0);
+  const daysLeft=Math.max(0,Math.round((parseD(lastDay())-parseD(todayISO()))/DAY)+1);
+  const t=new Date().toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'});
+  const grid = LB==='error'||LB===null ? `<p class="empty">${LB===null?'Loading the leaderboard…':'Can’t load the leaderboard right now. It will try again in a minute.'}</p>`
+    : !shown.length ? '<p class="empty">No sessions logged yet. Who’s first?</p>'
+    : `<div class="tvgrid" style="--rows:${Math.ceil(shown.length/2)}">${shown.map(r=>`<div class="tvr"><div class="rk${r.rank<=3?' r'+r.rank:''}">${r.rank}</div><div class="nm">${esc(r.name)}</div><div class="pt">${r.points} bonus ${r.points===1?'pt':'pts'}</div><div class="ss">${r.sessions}</div></div>`).join('')}</div>`;
+  return `<div class="tvw">
+    <div class="top"><div class="ttl"><div class="flagbig"></div><div><span class="eyebrow">${w>=1&&w<=SERIES.weeks?`Week ${w} of ${SERIES.weeks} · ${daysLeft} days to go`:'KT Fitness'}</span><h1>Summer Survivor Leaderboard</h1></div></div>
+    <div class="tot"><b>${total}</b>sessions logged by ${rows.length} survivors</div></div>
+    ${grid}
+    <div class="foot"><span>${rows.length>MAX?`Plus ${rows.length-MAX} more survivors. `:''}Ranked by sessions counted (up to ${SERIES.perWeek} a week), then bonus points.</span><span>Log every session in the app · Updated ${t}</span></div>
+  </div>`;
+}
+function startTV(){
+  if(TV_TIMER) return;
+  TV_TIMER=setInterval(async()=>{ if(!isTV()){ clearInterval(TV_TIMER); TV_TIMER=null; return; } await fetchBoard(); render(); },60000);
+  const lock=async()=>{ try{ if('wakeLock' in navigator && !TV_LOCK) { TV_LOCK=await navigator.wakeLock.request('screen'); TV_LOCK.addEventListener('release',()=>TV_LOCK=null); } }catch(e){} };
+  lock(); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') lock(); });
+}
+window.addEventListener('hashchange',()=>{ if(isTV()) fetchBoard().then(render); else render(); });
+
 function render(){
   if(DEMO&&DB) LB=localBoard(true);
+  document.body.classList.toggle('tv',isTV()&&!!(DEMO||DB.me));
+  if(isTV()&&(DEMO||DB.me)){ $('#app').innerHTML=tvView(); startTV(); return; }
   const app=$('#app'), tabs=$('#tabs'), hb=$('#hdrBtn');
   hb.hidden = !DEMO && !DB.isCoach;
   if(DB.coach){ hb.textContent=me()?'Exit coach':'Sign out'; hb.onclick=()=>{ if(me()){DB.coach=false;save();render();} else store.signOut(); }; tabs.hidden=true; app.innerHTML=coachView(); bindCoach(); return; }
