@@ -127,11 +127,21 @@ th{font-family:var(--display);text-transform:uppercase;letter-spacing:.05em;font
 td.num,th.num{text-align:right}
 
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-nav.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
 nav.tabs button{background:none;border:0;padding:10px 4px 12px;font:700 .85rem var(--display);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px}
 nav.tabs button svg{width:22px;height:22px}
 nav.tabs button[aria-current="page"]{color:var(--flag-red)}
 
+.lb{display:flex;flex-direction:column}
+.lb .li{padding:9px 8px;border-radius:10px}
+.lb .li.me{background:var(--ocean-soft);border-top-color:transparent}
+.lb .li.me + .li{border-top-color:transparent}
+.rk{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;font:800 1rem var(--display);background:var(--sand);color:var(--muted);font-variant-numeric:tabular-nums}
+.rk.r1{background:var(--flag-yellow);color:#14232b}
+.rk.r2{background:#d5dade;color:#14232b}
+.rk.r3{background:#e2b58a;color:#14232b}
+.lb .sc{text-align:right;font-variant-numeric:tabular-nums}
+.lb .sc b{font-family:var(--display);font-size:1.3rem;font-weight:800;line-height:1}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--sand);padding:10px 16px;border-radius:99px;font-weight:600;z-index:20;max-width:90vw}
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--surface);width:100%;max-width:560px;max-height:90vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px max(16px,env(safe-area-inset-left,0px)) calc(18px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
@@ -245,6 +255,7 @@ async function liveBoot(){
   if(!session){ DB={members:[],sessions:[],missions:[],me:null,coach:false,isCoach:false}; render(); return; }
   AUTH_EMAIL=session.user.email||'';
   const uidNow=session.user.id;
+  const lbP=fetchBoard();
   const [co,mm,ss,ms]=await Promise.all([
     SB.rpc('is_coach'),
     SB.from('members').select('*'),
@@ -254,7 +265,7 @@ async function liveBoot(){
   const err=[mm,ss,ms].find(x=>x.error);
   if(err){ $('#app').innerHTML=`<section class="card"><h2>Can\u2019t load right now</h2><p class="muted">Check your internet connection, then reload the page.</p><button class="btn" type="button" onclick="location.reload()">Reload</button></section>`; return; }
   DB={members:mm.data.map(mapMember),sessions:ss.data.map(mapSession),missions:ms.data.map(mapMission),me:uidNow,coach:DB&&DB.coach&&!!co.data,isCoach:!!co.data};
-  await signPhotos([...DB.sessions,...DB.missions]);
+  await Promise.all([signPhotos([...DB.sessions,...DB.missions]),lbP]);
   render();
 }
 /* Every change goes through here, so the preview and the live app behave the same. */
@@ -326,6 +337,35 @@ function seed(){
   save();
 }
 
+/* ---------------- Leaderboard ----------------
+   Ranked by sessions counted (max 3 a week, same as the Tee), then bonus points.
+   Members only ever get names and totals from the server (no photos, emails or notes). */
+let LB=null, LB_AT=0;
+const shortName = n => { const p=String(n||'').trim().split(/\s+/).filter(x=>x&&!/^\(/.test(x)); if(!p.length) return 'Member'; return p.length>1?`${p[0]} ${p[p.length-1][0].toUpperCase()}.`:p[0]; };
+function rankRows(list){
+  const rows=list.slice().sort((a,b)=>b.sessions-a.sessions||b.points-a.points||a.name.localeCompare(b.name));
+  rows.forEach((r,i)=>{ const prev=rows[i-1]; r.rank=(prev&&prev.sessions===r.sessions&&prev.points===r.points)?prev.rank:i+1; });
+  return rows;
+}
+function localBoard(full){
+  return rankRows(DB.members.map(m=>{ const s=statsFor(m.id); return {id:m.id,name:full?m.name:shortName(m.name),sessions:s.total,points:s.points,isMe:m.id===DB.me}; }));
+}
+async function fetchBoard(){
+  if(DEMO){ LB=localBoard(true); LB_AT=Date.now(); return; }
+  try{
+    const {data,error}=await SB.rpc('leaderboard');
+    if(error||!Array.isArray(data)) throw error||new Error('no data');
+    LB=rankRows(data.map(r=>({name:r.name||'Member',sessions:r.sessions|0,points:r.points|0,isMe:!!r.is_me}))); LB_AT=Date.now();
+  }catch(e){ if(!LB) LB='error'; }
+}
+function myRank(){ if(!Array.isArray(LB)) return null; const r=LB.find(x=>x.isMe); return r&&(r.sessions||r.points)?{rank:r.rank,of:LB.filter(x=>x.sessions||x.points).length}:null; }
+function boardList(rows,showAll){
+  const active=rows.filter(r=>r.sessions||r.points), idle=rows.length-active.length;
+  const shown=showAll?rows:active;
+  if(!shown.length) return '<p class="muted">No sessions logged yet. The first one to log a session takes the top spot!</p>';
+  return `<div class="lb">${shown.map(r=>`<div class="li${r.isMe?' me':''}"><div class="rk${r.rank<=3&&(r.sessions||r.points)?' r'+r.rank:''}">${r.rank}</div><div class="grow"><b>${esc(r.name)}</b>${r.isMe?' <span class="pill info">You</span>':''}<p class="small muted">${r.points} bonus ${r.points===1?'point':'points'}</p></div><div class="sc"><b>${r.sessions}</b><p class="small muted">sessions</p></div></div>`).join('')}</div>${!showAll&&idle?`<p class="small muted">Plus ${idle} ${idle===1?'member':'members'} yet to log a session.</p>`:''}`;
+}
+
 /* ---------------- Derived numbers ---------------- */
 function statsFor(mid){
   const ss=DB.sessions.filter(s=>s.member===mid);
@@ -355,16 +395,18 @@ function readPhoto(file){ return new Promise((res,rej)=>{ const fr=new FileReade
 const me=()=>DB.members.find(m=>m.id===DB.me);
 
 const ICONS={
+  ranks:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg>',
   home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
   log:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>',
   missions:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M15 17.5l2 2 4-4"/></svg>',
   workouts:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>'
 };
 let TAB='home';
-function setTab(t){ TAB=t; render(); window.scrollTo(0,0); }
+function setTab(t){ TAB=t; render(); window.scrollTo(0,0); if(t==='ranks'&&!DEMO) fetchBoard().then(()=>{ if(TAB==='ranks'&&!DB.coach) render(); }); }
 
 /* ---------------- Screens ---------------- */
 function render(){
+  if(DEMO&&DB) LB=localBoard(true);
   const app=$('#app'), tabs=$('#tabs'), hb=$('#hdrBtn');
   hb.hidden = !DEMO && !DB.isCoach;
   if(DB.coach){ hb.textContent=me()?'Exit coach':'Sign out'; hb.onclick=()=>{ if(me()){DB.coach=false;save();render();} else store.signOut(); }; tabs.hidden=true; app.innerHTML=coachView(); bindCoach(); return; }
@@ -372,10 +414,10 @@ function render(){
   if(!me()){ hb.textContent='Coach'; hb.onclick=coachLogin; tabs.hidden=true; app.innerHTML=signupView(); bindSignup(); return; }
   hb.textContent='Coach'; hb.onclick=coachLogin;
   tabs.hidden=false;
-  tabs.firstElementChild.innerHTML=[['home','Home'],['log','Log'],['missions','Missions'],['workouts','Workouts']].map(([k,l])=>`<button type="button" data-tab="${k}" ${TAB===k?'aria-current="page"':''}>${ICONS[k]}${l}</button>`).join('');
+  tabs.firstElementChild.innerHTML=[['home','Home'],['log','Log'],['missions','Missions'],['ranks','Leaders'],['workouts','Workouts']].map(([k,l])=>`<button type="button" data-tab="${k}" ${TAB===k?'aria-current="page"':''}>${ICONS[k]}${l}</button>`).join('');
   tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
-  app.innerHTML=(DEMO?`<div class="demo">Preview: entries are saved on this device only, and the app is pretending today is ${nice(DEMO_TODAY)} (week ${curWeek()}).</div>`:'')+({home:homeView,log:logView,missions:missionsView,workouts:workoutsView}[TAB])();
-  ({home:bindHome,log:bindLog,missions:bindMissions,workouts:bindWorkouts}[TAB])();
+  app.innerHTML=(DEMO?`<div class="demo">Preview: entries are saved on this device only, and the app is pretending today is ${nice(DEMO_TODAY)} (week ${curWeek()}).</div>`:'')+({home:homeView,log:logView,missions:missionsView,ranks:ranksView,workouts:workoutsView}[TAB])();
+  ({home:bindHome,log:bindLog,missions:bindMissions,ranks:bindRanks,workouts:bindWorkouts}[TAB])();
 }
 
 function signupView(){
@@ -484,6 +526,7 @@ function homeView(){
     ${status}
   </section>
   <button class="btn" type="button" id="h-log">Log a session</button>
+  ${(()=>{const r=myRank();return r?`<button class="card" type="button" id="h-rank" style="flex-direction:row;align-items:center;cursor:pointer;font:inherit;color:inherit;text-align:left"><div class="rk${r.rank<=3?' r'+r.rank:''}">${r.rank}</div><div class="grow" style="flex:1"><b>You're #${r.rank} of ${r.of}</b><p class="small muted">See the leaderboard</p></div><span class="eyebrow">View</span></button>`:'';})()}
   <section class="card">
     <div class="stats">
       <div class="stat"><b>${st.total}</b><span>of ${SERIES.teeTarget} sessions</span></div>
@@ -507,6 +550,7 @@ function homeView(){
 }
 function bindHome(){
   $('#h-log').onclick=()=>setTab('log');
+  const rk=$('#h-rank'); if(rk) rk.onclick=()=>setTab('ranks');
   const b=$('#h-mis'); if(b) b.onclick=()=>setTab('missions');
   $('#h-out').onclick=()=>store.signOut();
 }
@@ -613,6 +657,21 @@ function workoutsView(){
 function bindWorkouts(){ document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{ setTab('log'); $('#lg-kind').value=b.dataset.w; $('#lg-kind').onchange(); }); }
 
 /* ---------------- Coach ---------------- */
+function ranksView(){
+  const w=curWeek(), r=myRank();
+  const body = LB==='error' ? '<p class="muted">The leaderboard isn’t ready yet. Check back soon.</p>'
+    : !LB ? '<p class="muted">Loading the leaderboard…</p>' : boardList(LB,false);
+  return `
+  <section class="card hero">
+    <span class="eyebrow">${w>=1&&w<=SERIES.weeks?`Week ${w} of ${SERIES.weeks}`:'Summer Survivor'}</span>
+    <h1>Leaderboard</h1>
+    <p>${r?`You're <b>#${r.rank}</b> of ${r.of}. `:''}Ranked by sessions counted (up to ${SERIES.perWeek} a week), then bonus points.</p>
+  </section>
+  <section class="card">${body}</section>
+`;
+}
+function bindRanks(){}
+
 function coachLogin(){
   if(!DEMO){ if(DB.isCoach){ DB.coach=true; render(); } return; }
   sheet(`<span class="eyebrow">Coach view</span><h2>Coach login</h2>${DEMO?'<p class="muted small">Preview PIN is 1234. The live app will use a proper coach login.</p>':''}<label>PIN<input id="pin" type="password" inputmode="numeric" autocomplete="off"></label><p class="err" id="pin-err" hidden>That PIN isn't right.</p><button class="btn" type="button" id="pin-go">Open coach view</button>`,(el,close)=>{
@@ -628,7 +687,7 @@ function coachView(){
   const qual=rows.filter(r=>r.qualifies);
   const onTrack=rows.filter(r=>w>=1&&w<=SERIES.weeks&&r.byWeek[w]>=SERIES.perWeek).length;
   const quiet=rows.filter(r=>w>=1&&w<=SERIES.weeks&&r.byWeek[w]===0);
-  const tabs=[['approve',`To check (${pend.length})`],['members','Members'],['draw','Tee & draw']];
+  const tabs=[['approve',`To check (${pend.length})`],['members','Members'],['board','Leaderboard'],['draw','Tee & draw']];
   let body='';
   if(COACH_TAB==='approve') body = pend.length?pend.map(x=>{const m=DB.members.find(y=>y.id===x.member)||{name:'Unknown',track:'gym'};return `<section class="card"><div class="row" style="justify-content:space-between"><b>${esc(m.name)}</b><span class="pill info">Week ${x.week}</span></div><h3>${esc(CHALLENGES[m.track][x.idx][0])}</h3>${x.photo?`<img class="photo" src="${x.photo}" alt="Mission photo from ${esc(m.name)}">`:(PROOF_IN_WHATSAPP?'<p class="muted small">Proof posted in the WhatsApp group. Check it there before approving.</p>':'<p class="muted small">No photo attached.</p>')}${x.note?`<p>“${esc(x.note)}”</p>`:''}<label>Message back (optional)<input id="rp-${x.id}" placeholder="e.g. Love it! or: Need a photo of the timer"></label><div class="seg"><button type="button" data-ok="${x.id}" style="background:var(--good-soft);color:var(--good);border-color:var(--good)">Approve +1</button><button type="button" data-no="${x.id}">Ask to redo</button></div></section>`;}).join(''):`<section class="card"><p class="muted">All caught up. New mission photos will show up here.</p></section>`;
   if(COACH_TAB==='members') body = `<section class="card"><div class="stats"><div class="stat"><b>${rows.length}</b><span>members</span></div><div class="stat"><b>${onTrack}</b><span>hit 3 this week</span></div><div class="stat"><b>${quiet.length}</b><span>no sessions yet this week</span></div></div>
@@ -636,11 +695,12 @@ function coachView(){
     <section class="card"><h3>Everyone</h3><div class="tablewrap"><table><thead><tr><th>Name</th><th class="num">This wk</th><th class="num">Counted</th><th class="num">Wks 3+</th><th class="num">Points</th><th>Silver+</th><th>Tee</th><th class="num">Entries</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.m.name)}<br><span class="small muted">${esc(r.m.email)}${r.m.phone?' · '+esc(r.m.phone):''}</span></td><td class="num">${w>=1&&w<=SERIES.weeks?r.byWeek[w]:'-'}</td><td class="num">${r.total}/${SERIES.teeTarget}</td><td class="num">${r.weeksHit}</td><td class="num">${r.points}${r.pending?` <span class="pill warn">+${r.pending}</span>`:''}</td><td><button type="button" class="linkbtn small" data-silver="${r.m.id}" aria-label="Change Silver status for ${esc(r.m.name)}">${r.silver?'Yes':'No'}</button></td><td>${r.qualifies?'<span class="pill good">Earned</span>':r.tee?'<span class="pill warn">Not Silver</span>':r.missed.length?`<span class="pill bad">Missed wk ${r.missed.join(', ')}</span>`:`<span class="small muted">${SERIES.teeTarget-r.total} to go</span>`}</td><td class="num">${r.entries||'-'}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted">Tap Yes or No under Silver+ to correct a member's membership after checking it in Momence.</p>
     <button class="btn ghost sm" type="button" id="csv">Copy as spreadsheet rows</button></section>`;
+  if(COACH_TAB==='board') body = `<section class="card"><h3>Leaderboard</h3><p class="muted small">Ranked by sessions counted (up to ${SERIES.perWeek} a week), then bonus points. Members see the same list, without anyone still at zero.</p>${boardList(localBoard(true),true)}</section>`;
   if(COACH_TAB==='draw') body = `<section class="card"><h3>Survivor Tee and retreat draw</h3><p class="muted small">Members on Silver or above who log ${SERIES.teeTarget} sessions get a Tee and one entry into the draw for ${esc(SERIES.prize)}, plus one extra entry per bonus point.</p>
     ${qual.length?`<div class="list">${qual.map(r=>`<div class="li"><div class="grow"><b>${esc(r.m.name)}</b><p class="small muted">${r.total} sessions · ${r.points} bonus points</p></div><span class="pill good">${r.entries} ${r.entries===1?'entry':'entries'}</span></div>`).join('')}</div><button class="btn" type="button" id="draw">Draw a winner</button>${DRAW?`<div class="card hero"><span class="eyebrow">Winner</span><h2>${esc(DRAW)}</h2></div>`:''}`:`<p class="muted">Nobody on Silver or above has reached ${SERIES.teeTarget} sessions yet. ${rows.length?`Closest: ${esc(rows[0].m.name)} on ${rows[0].total}.`:''}</p>`}</section>`;
   return `${DEMO?'<div class="demo">Preview coach view. Members marked “example” are made up so you can see how it works.</div>':''}
   <section class="card hero"><span class="eyebrow">Coach view · ${w>=1&&w<=SERIES.weeks?`week ${w} of ${SERIES.weeks}`:'Summer Survivor'}</span><h1>Survivor HQ</h1></section>
-  <div class="seg" style="grid-template-columns:repeat(3,1fr)">${tabs.map(([k,l])=>`<button type="button" data-ct="${k}" aria-pressed="${COACH_TAB===k}">${l}</button>`).join('')}</div>
+  <div class="seg" style="grid-template-columns:repeat(2,1fr)">${tabs.map(([k,l])=>`<button type="button" data-ct="${k}" aria-pressed="${COACH_TAB===k}">${l}</button>`).join('')}</div>
   ${body}`;
 }
 function bindCoach(){
@@ -656,7 +716,7 @@ function bindCoach(){
   };
 }
 
-if(DEMO){ load(); render(); }
+if(DEMO){ load(); fetchBoard(); render(); }
 else {
   try{ SB = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey); }
   catch(e){ $('#app').innerHTML='<section class="card"><h2>Can\u2019t start the app</h2><p class="muted">Check your internet connection and reload.</p></section>'; }
