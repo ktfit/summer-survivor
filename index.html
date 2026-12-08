@@ -351,7 +351,7 @@ function localBoard(full){
   return rankRows(DB.members.map(m=>{ const s=statsFor(m.id); return {id:m.id,name:full?m.name:shortName(m.name),sessions:s.total,points:s.points,isMe:m.id===DB.me}; }));
 }
 async function fetchBoard(){
-  if(DEMO){ LB=localBoard(false); LB_AT=Date.now(); return; }
+  if(DEMO){ LB=localBoard(true); LB_AT=Date.now(); return; }
   try{
     const {data,error}=await SB.rpc('leaderboard');
     if(error||!Array.isArray(data)) throw error||new Error('no data');
@@ -406,7 +406,7 @@ function setTab(t){ TAB=t; render(); window.scrollTo(0,0); if(t==='ranks'&&!DEMO
 
 /* ---------------- Screens ---------------- */
 function render(){
-  if(DEMO&&DB) LB=localBoard(false);
+  if(DEMO&&DB) LB=localBoard(true);
   const app=$('#app'), tabs=$('#tabs'), hb=$('#hdrBtn');
   hb.hidden = !DEMO && !DB.isCoach;
   if(DB.coach){ hb.textContent=me()?'Exit coach':'Sign out'; hb.onclick=()=>{ if(me()){DB.coach=false;save();render();} else store.signOut(); }; tabs.hidden=true; app.innerHTML=coachView(); bindCoach(); return; }
@@ -668,7 +668,7 @@ function ranksView(){
     <p>${r?`You're <b>#${r.rank}</b> of ${r.of}. `:''}Ranked by sessions counted (up to ${SERIES.perWeek} a week), then bonus points.</p>
   </section>
   <section class="card">${body}</section>
-  <p class="small muted" style="text-align:center">Only first names and last initials are shown.</p>`;
+`;
 }
 function bindRanks(){}
 
@@ -695,7 +695,7 @@ function coachView(){
     <section class="card"><h3>Everyone</h3><div class="tablewrap"><table><thead><tr><th>Name</th><th class="num">This wk</th><th class="num">Counted</th><th class="num">Wks 3+</th><th class="num">Points</th><th>Silver+</th><th>Tee</th><th class="num">Entries</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.m.name)}<br><span class="small muted">${esc(r.m.email)}${r.m.phone?' · '+esc(r.m.phone):''}</span></td><td class="num">${w>=1&&w<=SERIES.weeks?r.byWeek[w]:'-'}</td><td class="num">${r.total}/${SERIES.teeTarget}</td><td class="num">${r.weeksHit}</td><td class="num">${r.points}${r.pending?` <span class="pill warn">+${r.pending}</span>`:''}</td><td><button type="button" class="linkbtn small" data-silver="${r.m.id}" aria-label="Change Silver status for ${esc(r.m.name)}">${r.silver?'Yes':'No'}</button></td><td>${r.qualifies?'<span class="pill good">Earned</span>':r.tee?'<span class="pill warn">Not Silver</span>':r.missed.length?`<span class="pill bad">Missed wk ${r.missed.join(', ')}</span>`:`<span class="small muted">${SERIES.teeTarget-r.total} to go</span>`}</td><td class="num">${r.entries||'-'}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted">Tap Yes or No under Silver+ to correct a member's membership after checking it in Momence.</p>
     <button class="btn ghost sm" type="button" id="csv">Copy as spreadsheet rows</button></section>`;
-  if(COACH_TAB==='board') body = `<section class="card"><h3>Leaderboard</h3><p class="muted small">Ranked by sessions counted (up to ${SERIES.perWeek} a week), then bonus points. Members see this list with first names and last initials only, and without anyone at zero.</p>${boardList(localBoard(true),true)}</section>`;
+  if(COACH_TAB==='board') body = `<section class="card"><h3>Leaderboard</h3><p class="muted small">Ranked by sessions counted (up to ${SERIES.perWeek} a week), then bonus points. Members see the same list, without anyone still at zero.</p>${boardList(localBoard(true),true)}</section>`;
   if(COACH_TAB==='draw') body = `<section class="card"><h3>Survivor Tee and retreat draw</h3><p class="muted small">Members on Silver or above who log ${SERIES.teeTarget} sessions get a Tee and one entry into the draw for ${esc(SERIES.prize)}, plus one extra entry per bonus point.</p>
     ${qual.length?`<div class="list">${qual.map(r=>`<div class="li"><div class="grow"><b>${esc(r.m.name)}</b><p class="small muted">${r.total} sessions · ${r.points} bonus points</p></div><span class="pill good">${r.entries} ${r.entries===1?'entry':'entries'}</span></div>`).join('')}</div><button class="btn" type="button" id="draw">Draw a winner</button>${DRAW?`<div class="card hero"><span class="eyebrow">Winner</span><h2>${esc(DRAW)}</h2></div>`:''}`:`<p class="muted">Nobody on Silver or above has reached ${SERIES.teeTarget} sessions yet. ${rows.length?`Closest: ${esc(rows[0].m.name)} on ${rows[0].total}.`:''}</p>`}</section>`;
   return `${DEMO?'<div class="demo">Preview coach view. Members marked “example” are made up so you can see how it works.</div>':''}
