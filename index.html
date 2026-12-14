@@ -219,7 +219,7 @@ const weekOf = iso => { const w = Math.floor((parseD(iso)-parseD(SERIES.start))/
 const nice = iso => new Date(parseD(iso)).toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
 const weekRange = w => { const s=parseD(SERIES.start)+(w-1)*7*DAY; return nice(fmtISO(s))+' to '+nice(fmtISO(s+6*DAY)); };
 const lastDay = () => fmtISO(parseD(SERIES.start)+(SERIES.weeks*7-1)*DAY);
-const earliestLog = () => { const cw=Math.min(Math.max(weekOf(todayISO()),1),SERIES.weeks); const ws=parseD(SERIES.start)+(cw-1)*7*DAY; const into=(parseD(todayISO())-ws)/DAY; const from=(into<2&&cw>1)?ws-7*DAY:ws; return fmtISO(from); };
+const earliestLog = () => SERIES.start; // members can back-log any day from the challenge start
 const curWeek = () => Math.min(Math.max(weekOf(todayISO()),0),SERIES.weeks+1);
 
 /* ---------------- Storage (demo: this device only) ---------------- */
@@ -563,7 +563,7 @@ function logView(){
   <form class="card" id="logf" novalidate>
     <h2>Log a session</h2>
     <label>What did you do?<select id="lg-kind">${SESSION_KINDS.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label>
-    <p class="small muted">Log sessions in the week you do them. Last week's sessions can still be added until Tuesday.</p>
+    <p class="small muted">Pick the date you actually trained. You can add missed sessions from any day since the challenge started, and each one counts in the week it happened.</p>
     <label>When?<input id="lg-date" type="date" value="${max<min?min:max}" min="${min}" max="${max<min?min:max}"></label>
     <label id="lg-photo-wrap" class="drop" hidden>
       <span id="lg-photo-lbl">${PROOF_IN_WHATSAPP?'Add a photo (optional)':'Add a photo as proof of your home training'}</span>
@@ -590,7 +590,7 @@ function bindLog(){
     e.preventDefault(); const err=$('#lg-err'); err.hidden=true;
     const date=$('#lg-date').value, needs=SESSION_KINDS.find(k=>k[0]===kind.value)[2];
     const w=weekOf(date||'');
-    if(!date||w<1||w>SERIES.weeks||date>todayISO()||date<earliestLog()){err.textContent=`Pick a date between ${nice(earliestLog())} and today. Sessions from earlier weeks can't be added now.`;err.hidden=false;return;}
+    if(!date||w<1||w>SERIES.weeks||date>todayISO()||date<earliestLog()){err.textContent=`Pick a date between ${nice(earliestLog())} and today.`;err.hidden=false;return;}
     if(needs&&PROOF_IN_WHATSAPP&&!$('#lg-wa').checked&&!photo){err.textContent='Home and holiday sessions need proof. Post a photo in the WhatsApp group, then tick the box.';err.hidden=false;return;}
     if(needs&&!PROOF_IN_WHATSAPP&&!photo){err.textContent='Home and holiday sessions need a photo as proof. Add one above.';err.hidden=false;return;}
     const sameDay=DB.sessions.filter(s=>s.member===DB.me&&s.date===date).length;
